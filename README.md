@@ -1,13 +1,17 @@
 # Supply Chain Intelligence
 
-Compare naive and moving-average demand forecasts using rolling-origin evaluation on synthetic daily demand. Each forecast uses only prior observations. MAE is reported in demand units.
+Simulate daily inventory replenishment with delayed receipts, disruptions, and lost sales. Compare rolling-average, day-of-week, and Croston SBA replenishment policies with the same demand, supplier calendar, and opening inventory.
+
+In the seed 42 control, adding a safety buffer to the rolling mean raised fill rate from **84.1% to 95.4%**. Mean on-hand inventory rose from 6.6 to 14.4 units per SKU. With disrupted supply and sales-only visibility, the buffered Croston policy had lower modeled cost than the buffered rolling mean across the three reference seeds.
 
 ## Run
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt -c constraints-py312-linux.txt
 python -m pytest -q
-python demo.py
+python evaluate_replenishment.py
 ```
 
-This baseline uses stationary synthetic demand, not actual supply-chain data. Inventory optimization, seasonal forecasting and supplier risk are planned. CI results are not yet verified.
+Use Python 3.12 on Linux for the pinned reference run. Open `artifacts/replenishment/dashboard.html` to filter outcomes by disruption, demand visibility, and SKU pattern. The accompanying `report.json` includes paired cost intervals and per-SKU outcomes. Set `--seed 7` or `--seed 99` to repeat the sensitivity runs. `python demo.py` runs the original forecasting example.
+
+[Experiment design, results, and assumptions](docs/replenishment-benchmark.md)

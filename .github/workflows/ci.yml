@@ -1,13 +1,35 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          python-version: '3.11'
-      - run: pip install -r requirements.txt
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt -c constraints-py312-linux.txt
+      - run: ruff check && ruff format --check
       - run: python -m pytest -q
       - run: python demo.py
+      - name: Run paired replenishment benchmarks
+        run: |
+          for seed in 42 7 99; do
+            python evaluate_replenishment.py --seed "$seed" --output "artifacts/replenishment/$seed"
+          done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: replenishment-benchmarks
+          path: artifacts/replenishment/
+          if-no-files-found: error
