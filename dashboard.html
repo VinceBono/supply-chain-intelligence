@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Replenishment policy comparison</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #19293b; background: #eff3f7; }
+    body { max-width: 74rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    h1 { font-size: clamp(2rem, 4.5vw, 3.5rem); line-height: 1.1; letter-spacing: -.045em; margin: 0; }
+    h2 { margin: 1.4rem 0 .7rem; font-size: 1.2rem; }
+    header { border-bottom: 1px solid #c4d1de; padding-bottom: 1rem; }
+    p { color: #405568; }
+    a { color: #1c5779; }
+    .filters { display: flex; flex-wrap: wrap; gap: .9rem 1.3rem; margin: 1.25rem 0; }
+    label { display: grid; gap: .25rem; font-weight: 650; }
+    select { font: inherit; padding: .5rem; min-width: 11rem; background: #fff; color: inherit; border: 1px solid #6f879c; border-radius: .4rem; }
+    :focus-visible { outline: 3px solid #1a8094; outline-offset: 3px; }
+    .card { background: #fff; border: 1px solid #c4d1de; border-radius: .65rem; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: .65rem .75rem; border-bottom: 1px solid #e1e8ef; }
+    thead { background: #e1eaf3; }
+    tbody tr:last-child > * { border-bottom: 0; }
+    .legend { display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; padding: 0; list-style: none; }
+    .legend li { display: flex; align-items: center; gap: .4rem; }
+    .legend span { height: .75rem; width: .75rem; display: inline-block; border-radius: .15rem; }
+    .bars { padding: .9rem; }
+    .bar-row { display: grid; grid-template-columns: minmax(9rem, 1fr) 3fr 5rem; gap: .8rem; align-items: center; margin: .6rem 0; }
+    .track { display: flex; height: 1rem; background: #e8eff5; border-radius: .2rem; overflow: hidden; }
+    .value { text-align: right; font-variant-numeric: tabular-nums; }
+    @media (max-width: 36rem) { .bar-row { grid-template-columns: 1fr 4.7rem; gap: .2rem .5rem; }
+      .track { grid-row: 2; grid-column: 1 / -1; margin-bottom: .35rem; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Replenishment policy comparison</h1>
+    <p id="scenario-context"></p>
+    <a href="report.json">Open benchmark report</a>
+  </header>
+  <main>
+    <div class="filters">
+      <label>Scenario <select id="scenario"><option value="control">Control</option><option value="disruption">Demand and supply disruption</option></select></label>
+      <label>What the planner sees <select id="observe"><option value="demand">All demand requests</option><option value="sales">Recorded sales</option></select></label>
+      <label>Demand pattern <select id="regime"><option value="portfolio">All SKUs</option><option value="steady">Steady</option><option value="weekly">Weekly</option><option value="intermittent">Intermittent</option></select></label>
+    </div>
+    <p id="summary" role="status"></p>
+    <h2>Stock and service outcomes</h2>
+    <div class="card">
+      <table aria-label="Stock and service outcomes">
+        <thead><tr><th scope="col">Policy</th><th scope="col">Cost units</th><th scope="col">Fill rate</th><th scope="col">Lost units</th><th scope="col">Mean on hand</th><th scope="col">Orders</th></tr></thead>
+        <tbody id="decisions"></tbody>
+      </table>
+    </div>
+    <h2>Cost by policy</h2>
+    <ul class="legend" aria-label="Cost categories">
+      <li><span style="background:#31748e"></span>Holding</li>
+      <li><span style="background:#bc583e"></span>Shortage</li>
+      <li><span style="background:#588047"></span>Ordering</li>
+    </ul>
+    <div class="card bars" id="cost-breakdown"></div>
+    <h2>Portfolio forecast errors with all demand visible</h2>
+    <div class="card">
+      <table aria-label="Portfolio forecast errors with all demand visible">
+        <thead><tr><th scope="col">Forecaster</th><th scope="col">Lead-horizon MAE (units)</th><th scope="col">Windows</th></tr></thead>
+        <tbody id="forecast"></tbody>
+      </table>
+    </div>
+  </main>
+  <script type="application/json" id="report-data">{{REPORT_DATA}}</script>
+  <script>
+    const data = JSON.parse(document.getElementById("report-data").textContent);
+    const select = Object.fromEntries(["scenario", "observe", "regime"].map(key => [key, document.getElementById(key)]));
+    const fmt = new Intl.NumberFormat("en", {maximumFractionDigits: 2});
+    const pct = new Intl.NumberFormat("en", {style: "percent", maximumFractionDigits: 2});
+    const names = {
+      rolling_mean_no_buffer: "Rolling mean, no buffer", rolling_mean: "Buffered rolling mean",
+      seasonal_weekday: "Buffered weekday", croston_sba: "Buffered Croston SBA",
+      last: "Last demand", mean28: "Rolling 28-day mean", weekday: "Weekday average", sba: "Croston SBA"
+    };
+    function rows(id, contents) {
+      const body = document.getElementById(id);
+      body.replaceChildren();
+      for (const [label, ...cells] of contents) {
+        const row = body.insertRow();
+        const title = document.createElement("th");
+        title.scope = "row";
+        title.textContent = label;
+        row.appendChild(title);
+        for (const value of cells) row.insertCell().textContent = value;
+      }
+    }
+    function drawCost(entries) {
+      const chart = document.getElementById("cost-breakdown");
+      chart.replaceChildren();
+      const maximum = Math.max(1, ...entries.map(([, row]) => row.total_cost));
+      for (const [name, row] of entries) {
+        const costs = data.hypothetical_costs;
+        const parts = [
+          ["Holding", row.stock_days * costs.holding_per_unit_day, "#31748e"],
+          ["Shortage", row.lost * costs.shortage_per_unit, "#bc583e"],
+          ["Ordering", row.orders * costs.per_order, "#588047"]
+        ];
+        const line = document.createElement("div");
+        line.className = "bar-row";
+        const label = document.createElement("span");
+        label.textContent = names[name];
+        const track = document.createElement("div");
+        track.className = "track";
+        track.setAttribute("role", "img");
+        track.setAttribute("aria-label", parts.map(([k, n]) => `${k} ${fmt.format(n)}`).join(", "));
+        for (const [name, value, color] of parts) {
+          const bar = document.createElement("span");
+          bar.style.width = `${100 * value / maximum}%`;
+          bar.style.background = color;
+          bar.title = `${name} ${fmt.format(value)}`;
+          track.appendChild(bar);
+        }
+        const cost = document.createElement("span");
+        cost.className = "value";
+        cost.textContent = fmt.format(row.total_cost);
+        line.append(label, track, cost);
+        chart.appendChild(line);
+      }
+    }
+    function render() {
+      const scenario = data.scenarios[select.scenario.value];
+      const regime = select.regime.value;
+      const displayed = Object.entries(scenario.decisions[select.observe.value]).map(([name, result]) => [
+        name, regime === "portfolio" ? result.portfolio : result.regimes[regime]
+      ]);
+      const n = displayed[0][1];
+      document.getElementById("summary").textContent =
+        `${fmt.format(n.demand)} demand units · ${fmt.format(n.sku_days)} SKU-days`;
+      rows("decisions", displayed.map(([label, d]) => [
+        names[label], fmt.format(d.total_cost), d.unit_fill_rate === null ? "—" : pct.format(d.unit_fill_rate),
+        fmt.format(d.lost), fmt.format(d.mean_ending_stock), fmt.format(d.orders)
+      ]));
+      drawCost(displayed);
+      rows("forecast", Object.entries(scenario.demand_visible_forecast_comparison).map(([label, m]) => [
+        names[label], fmt.format(m.horizon_mae), fmt.format(m.windows)
+      ]));
+    }
+    document.getElementById("scenario-context").textContent =
+      `Synthetic demand · seed ${data.seed} · ${data.items_per_regime * 3} SKUs · ${data.days - data.test_start} test days · hypothetical costs`;
+    for (const input of Object.values(select)) input.addEventListener("change", render);
+    render();
+  </script>
+</body>
+</html>
