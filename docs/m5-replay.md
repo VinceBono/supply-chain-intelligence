@@ -3,8 +3,9 @@
 This run uses 24 item-store series from Walmart store CA_1 in the University of Nicosia's M5 archive. Days 1514–1913 supply 400 daily observations per item. The first 112 days determine eligibility and group selection. The next 126 days fit safety buffers. The last 162 days are held out. Selection uses the number of observed sales days and three zero-sales-rate bands, with eight items sampled per band at seed 42.
 
 ```bash
-curl -fL 'https://zenodo.org/records/10203108/files/sales_train_validation.csv?download=1' -o sales_train_validation.csv
-python evaluate_m5_replay.py sales_train_validation.csv
+mkdir -p artifacts/m5-input
+curl -fL 'https://zenodo.org/records/10203108/files/sales_train_validation.csv?download=1' -o artifacts/m5-input/sales_train_validation.csv
+python evaluate_m5_replay.py artifacts/m5-input/sales_train_validation.csv
 ```
 
 The CLI verifies the source SHA-256. The replay treats observed sales as a proxy for requests. It uses simulated supplier lead times and the synthetic benchmark cost assumptions. In the delayed scenario it adds two days to lead times for a fixed portion of the test. The sales-feedback condition supplies only fulfilled proxy units to the next forecast. Raw data is downloaded from the [M5 source record](https://doi.org/10.5281/zenodo.10203108).
