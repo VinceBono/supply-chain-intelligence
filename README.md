@@ -15,3 +15,6 @@ python evaluate_replenishment.py
 Use Python 3.12 on Linux for the pinned reference run. Open `artifacts/replenishment/dashboard.html` to filter outcomes by disruption, demand visibility, and SKU pattern. The accompanying `report.json` includes paired cost intervals and per-SKU outcomes. Set `--seed 7` or `--seed 99` to repeat the sensitivity runs. `python demo.py` runs the original forecasting example.
 
 [Experiment design, results, and assumptions](docs/replenishment-benchmark.md)
+
+The [M5 sales replay](docs/m5-replay.md) uses actual recorded retail sales as request
+proxies while simulating supplier arrivals, censored feedback, and inventory costs.

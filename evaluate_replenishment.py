@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from demand_scenarios import REGIMES, Scenario, scenarios
+from demand_scenarios import Scenario, scenarios
 from replenishment import (
     Costs,
     Forecast,
@@ -81,7 +81,7 @@ def paired_cost_delta(
     rng = np.random.default_rng(seed)
     point = 0.0
     replicate = np.zeros(1000)
-    for regime in REGIMES:
+    for regime in dict.fromkeys(row["regime"] for row in rows):
         delta = np.asarray(
             [
                 row["total_cost"] - reference_cost[row["sku"]]
@@ -131,7 +131,8 @@ def simulate_scenario(
         comparison[name] = {
             "portfolio": aggregate(rows),
             "regimes": {
-                regime: aggregate([r for r in rows if r["regime"] == regime]) for regime in REGIMES
+                regime: aggregate([r for r in rows if r["regime"] == regime])
+                for regime in dict.fromkeys(item.regime for item in scenario.items)
             },
             "items": rows,
         }
@@ -139,6 +140,15 @@ def simulate_scenario(
     for result in comparison.values():
         result["vs_buffered_rolling_mean"] = paired_cost_delta(result["items"], reference, seed)
     return comparison
+
+
+def opening_stock(control: Scenario) -> np.ndarray:
+    return np.asarray(
+        [
+            int(np.ceil(forecast_total(units[:TEST_START], item.nominal_lead + 1, "mean28")))
+            for item, units in zip(control.items, control.demand, strict=True)
+        ]
+    )
 
 
 def evaluate(
@@ -157,16 +167,7 @@ def evaluate(
     )
     control = paired["control"]
     buffers = fit_buffers(control, buffer_quantile)
-    opening = np.asarray(
-        [
-            int(
-                np.ceil(
-                    forecast_total(control.demand[i, :TEST_START], item.nominal_lead + 1, "mean28")
-                )
-            )
-            for i, item in enumerate(control.items)
-        ]
-    )
+    opening = opening_stock(control)
     evaluations = {}
     for name, scenario in paired.items():
         comparison = {}

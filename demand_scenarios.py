@@ -13,7 +13,7 @@ REGIMES: tuple[Regime, ...] = ("steady", "weekly", "intermittent")
 @dataclass(frozen=True)
 class Item:
     sku: str
-    regime: Regime
+    regime: str
     nominal_lead: int
 
 
